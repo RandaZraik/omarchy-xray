@@ -1,14 +1,10 @@
 import QtQuick
-import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons as Commons
 import qs.Ui
 import "controllers"
-import "drawers"
-import "views"
-import "DetailDomains.js" as DetailDomains
 
 Item {
     id: root
@@ -19,6 +15,17 @@ Item {
     property var inspectionScreen: null
     property string currentQuery: ""
     property bool browserOpen: true
+    // Window mode hosts the same console in a regular Omarchy window, so the
+    // compositor can tile, scroll, or move it like any other window. The
+    // header button switches between the two hosts.
+    property bool windowMode: false
+    // Bumped whenever something asks the target browser to take the keyboard,
+    // so whichever surface is in the visible window focuses its search field.
+    property int browserFocusRequest: 0
+    // Unshadowed handles for the console surfaces, whose own `theme` and
+    // `controller` properties would otherwise bind to themselves.
+    readonly property var surfaceTheme: theme
+    readonly property var surfaceController: controller
     readonly property var actionShortcuts: ({
         "pause": "Ctrl+P",
         "resume": "Ctrl+P",
@@ -34,9 +41,13 @@ Item {
     }
     function close() { controller.close(); }
 
+    function toggleWindowMode() {
+        windowMode = !windowMode;
+    }
+
     function browse() {
         browserOpen = true;
-        Qt.callLater(function() { targetBrowser.focusSearch(true); });
+        browserFocusRequest += 1;
     }
 
     function toggleBrowser() {
@@ -87,7 +98,6 @@ Item {
             root.currentQuery = query;
         }
         onClipboardRequested: function(text) { Quickshell.clipboardText = text; }
-        onCapsuleStatusChanged: function(message) { capsuleDrawer.status = message; }
     }
 
     XRayTheme { id: theme }
@@ -96,7 +106,7 @@ Item {
     PanelWindow {
         id: panel
         objectName: "xrayPanel"
-        visible: controller.opened && !controller.capturingPreview
+        visible: controller.opened && !root.windowMode && !controller.capturingPreview
             && !controller.pickingWindow && !controller.yieldingFocus
         screen: root.inspectionScreen || root.focusedScreen()
         anchors { top: true; bottom: true; left: true; right: true }
@@ -142,266 +152,59 @@ Item {
                 onClicked: function(mouse) { mouse.accepted = true; }
             }
 
-            FocusScope {
+            // Only the active host instantiates the console, so object names
+            // stay unique and the hidden host does no work.
+            Loader {
                 anchors.fill: parent
                 anchors.topMargin: desk.contentTopInset
                 anchors.rightMargin: desk.contentRightInset
                 anchors.bottomMargin: desk.contentBottomInset
                 anchors.leftMargin: desk.contentLeftInset
+                active: !root.windowMode
                 focus: true
-
-                Shortcut {
-                    sequence: "Escape"
-                    context: Qt.WindowShortcut
-                    enabled: panel.visible
-                    onActivated: root.dismissTopLayer()
+                sourceComponent: XRaySurface {
+                    theme: root.surfaceTheme
+                    controller: root.surfaceController
+                    overlay: root
+                    windowVisible: panel.visible
+                    browserFocusRequest: root.browserFocusRequest
                 }
+            }
+        }
+    }
 
-                Shortcut {
-                    sequence: "Ctrl+K"
-                    context: Qt.WindowShortcut
-                    enabled: panel.visible && root.dashboardInteractive
-                    onActivated: root.browse()
-                }
+    FloatingWindow {
+        id: appWindow
+        objectName: "xrayWindow"
+        visible: controller.opened && root.windowMode
+        title: "X-Ray"
+        color: theme.panel
+        implicitWidth: Math.min(theme.panelMaxWidth, 1400)
+        implicitHeight: Math.min(theme.panelMaxHeight, 860)
+        minimumSize: Qt.size(720, 480)
+        onVisibleChanged: {
+            if (visible) {
+                Qt.callLater(function() { windowLoader.forceActiveFocus(); });
+                return;
+            }
+            // Closed by the compositor (e.g. Super+W): end the inspection and
+            // restore the binding so the next open shows the window again.
+            if (root.windowMode && controller.opened) controller.close();
+            visible = Qt.binding(function() { return controller.opened && root.windowMode; });
+        }
 
-                Shortcut {
-                    sequence: "Ctrl+R"
-                    context: Qt.WindowShortcut
-                    enabled: panel.visible && !controller.offline
-                        && controller.drawer === "" && !controller.pendingAction
-                        && !controller.refreshInFlight
-                    onActivated: controller.refresh()
-                }
-
-                Shortcut {
-                    sequence: root.actionShortcuts.pause
-                    context: Qt.WindowShortcut
-                    enabled: panel.visible
-                        && !!root.availableAction(["pause", "resume"])
-                    onActivated: root.requestAvailableAction(["pause", "resume"])
-                }
-
-                Shortcut {
-                    sequence: root.actionShortcuts.terminate
-                    context: Qt.WindowShortcut
-                    enabled: panel.visible && !!root.availableAction(["terminate"])
-                    onActivated: root.requestAvailableAction(["terminate"])
-                }
-
-                Keys.onPressed: function(event) {
-                    if (event.key === Qt.Key_Escape) {
-                        root.dismissTopLayer();
-                        event.accepted = true;
-                    }
-                }
-
-                ColumnLayout {
-                    anchors.fill: parent
-                    spacing: theme.consoleGap
-
-                    AppHeader {
-                        id: appHeader
-                        objectName: "xrayAppHeader"
-                        theme: theme
-                        capabilities: controller.capabilities
-                        snapshot: controller.snapshot
-                        browserOpen: root.browserOpen
-                        offline: controller.offline
-                        interactionEnabled: !controller.interactionBlocked
-                        onBrowserRequested: root.toggleBrowser()
-                        onPickRequested: controller.pickWindow()
-                        onPauseRequested: controller.toggleSampling()
-                        onCapsuleRequested: controller.toggleDrawer(controller.capsuleDrawer)
-                        onSettingsRequested: {
-                            settingsDrawer.openWith(controller.currentSettings);
-                            controller.toggleDrawer(controller.settingsDrawer);
-                        }
-                        onCloseRequested: controller.close()
-                    }
-
-                    Item {
-                        id: workspace
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-
-                        TargetBrowser {
-                            id: targetBrowser
-                            z: 1
-                            visible: root.browserOpen
-                            enabled: root.dashboardInteractive
-                            width: theme.targetBrowserWidth
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.left: parent.left
-                            theme: theme
-                            catalog: controller.catalog
-                            target: controller.snapshot.target || ({})
-                            currentQuery: root.currentQuery
-                            interactionEnabled: !controller.interactionBlocked
-                            catalogLoading: controller.catalogRequested
-                            closable: true
-                            onSelected: function(query) { controller.inspect(query); }
-                            onCatalogRequested: controller.requestCatalog()
-                            onCloseRequested: root.browserOpen = false
-                        }
-
-                        ColumnLayout {
-                            id: dashboardColumn
-                            enabled: root.dashboardInteractive
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.left: parent.left
-                            anchors.leftMargin: root.browserOpen
-                                ? theme.targetBrowserWidth + theme.consoleGap : 0
-                            spacing: theme.consoleGap
-
-                            IdentityBar {
-                                Layout.fillWidth: true
-                                enabled: !controller.interactionBlocked
-                                theme: theme
-                                appLibrary: root.appLibrary
-                                snapshot: controller.snapshot
-                                performanceSamples: controller.performanceSamples
-                                performanceWindowSeconds: controller.performanceWindowSeconds
-                                onPerformanceRequested: controller.showDetails(DetailDomains.Performance)
-                                onAlternativesRequested: controller.showDetails(DetailDomains.Alternatives)
-                                onCoverageRequested: if (controller.snapshot.coverage) controller.showDetails(DetailDomains.Coverage)
-                            }
-
-                            DashboardGrid {
-                                objectName: "xrayDashboard"
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                theme: theme
-                                snapshot: controller.snapshot
-                                busy: controller.busy
-                                onProcessSelected: function(pid) { controller.focusProcess(pid); }
-                                onDetailsRequested: function(domain) { controller.showDetails(domain); }
-                            }
-
-                            FooterBar {
-                                objectName: "xrayFooter"
-                                Layout.fillWidth: true
-                                theme: theme
-                                snapshot: controller.snapshot
-                                offline: controller.offline
-                                actionsEnabled: !controller.interactionBlocked
-                                actionShortcuts: root.actionShortcuts
-                                onResetRequested: controller.resetBaseline()
-                                onActionRequested: function(action) { controller.requestAction(action); }
-                            }
-                        }
-                    }
-                }
-
-                Rectangle {
-                    visible: controller.drawer !== ""
-                    z: 40
-                    anchors.fill: parent
-                    color: theme.drawerScrim
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: controller.dismissDrawerAfterPointer()
-                    }
-                }
-
-                DetailDrawer {
-                    id: detailDrawer
-                    objectName: "xrayDetailDrawer"
-                    visible: controller.drawer === controller.detailsDrawer
-                    z: 41
-                    width: controller.detailDomain === DetailDomains.Processes
-                        ? Math.min(720, parent.width * 0.52)
-                        : controller.detailDomain === DetailDomains.Connections
-                            ? Math.min(theme.networkDrawerWidth, parent.width - theme.drawerMargin * 2)
-                        : controller.detailDomain === DetailDomains.Performance
-                            ? Math.min(620, parent.width - theme.drawerMargin * 2)
-                        : Math.min(580, parent.width * 0.42)
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.topMargin: theme.drawerMargin
-                    anchors.bottomMargin: theme.drawerMargin
-                    anchors.rightMargin: theme.drawerMargin
-                    theme: theme
-                    snapshot: controller.detailSnapshot
-                    domain: controller.detailDomain
-                    selectionEnabled: !controller.offline
-                    networkBusy: controller.networkBusy
-                    onVisibleChanged: if (visible) filterText = ""
-                    onClosed: controller.dismissDrawerAfterPointer()
-                    onProcessSelected: function(pid) { controller.selectProcessAfterPointer(pid); }
-                    onNetworkConfigured: function(options) { controller.configureNetwork(options); }
-                    onNetworkOwnerSelected: function(owner) {
-                        controller.selectProcessAfterPointer(Number(owner.pid), owner);
-                    }
-                    onCopyRequested: function(text) { controller.clipboardRequested(text); }
-                }
-
-                SettingsDrawer {
-                    id: settingsDrawer
-                    objectName: "xraySettingsDrawer"
-                    visible: controller.drawer === controller.settingsDrawer
-                    z: 41
-                    width: Math.min(520, parent.width * 0.44)
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.topMargin: theme.drawerMargin
-                    anchors.bottomMargin: theme.drawerMargin
-                    anchors.rightMargin: theme.drawerMargin
-                    theme: theme
-                    schema: controller.settingsSpec
-                    defaults: controller.defaultSettings
-                    onClosed: controller.dismissDrawerAfterPointer()
-                    onApplied: function(values) { controller.configure(values); }
-                }
-
-                CapsuleDrawer {
-                    id: capsuleDrawer
-                    objectName: "xrayCapsuleDrawer"
-                    visible: controller.drawer === controller.capsuleDrawer
-                    z: 41
-                    width: Math.min(520, parent.width * 0.44)
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.right: parent.right
-                    anchors.topMargin: theme.drawerMargin
-                    anchors.bottomMargin: theme.drawerMargin
-                    anchors.rightMargin: theme.drawerMargin
-                    theme: theme
-                    offline: controller.offline
-                    onClosed: controller.dismissDrawerAfterPointer()
-                    onExportRequested: controller.exportCapsule()
-                    onReportRequested: controller.copyReport()
-                    onOpenRequested: function(path) { controller.openCapsule(path); }
-                    onCompareRequested: function(path) { controller.compareCapsule(path); }
-                }
-
-                ConfirmationOverlay {
-                    z: 60
-                    anchors.fill: parent
-                    theme: theme
-                    action: controller.pendingAction
-                    onCancelled: controller.cancelActionAfterPointer()
-                    onConfirmed: function(actionId) {
-                        controller.confirmActionAfterPointer(
-                            actionId,
-                            Number((controller.pendingAction || {}).expectedInspectionId || 0)
-                        );
-                    }
-                }
-
-                NoticeToast {
-                    z: 70
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 16
-                    theme: theme
-                    message: controller.notice
-                }
+        Loader {
+            id: windowLoader
+            anchors.fill: parent
+            anchors.margins: theme.panelPadding
+            active: root.windowMode
+            focus: true
+            sourceComponent: XRaySurface {
+                theme: root.surfaceTheme
+                controller: root.surfaceController
+                overlay: root
+                windowVisible: appWindow.visible
+                browserFocusRequest: root.browserFocusRequest
             }
         }
     }

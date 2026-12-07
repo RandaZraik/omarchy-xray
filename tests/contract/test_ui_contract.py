@@ -137,11 +137,14 @@ class UiContractTests(unittest.TestCase):
     def test_detail_drawer_blocks_clicks_from_reaching_dashboard_cards(self) -> None:
         drawer = source("ui/drawers/DetailDrawer.qml")
         overlay = source("ui/XRayOverlay.qml")
+        surface = source("ui/XRaySurface.qml")
         self.assertIn('objectName: "xrayDrawerInputBarrier"', drawer)
         self.assertIn("acceptedButtons: Qt.AllButtons", drawer)
         self.assertIn("preventStealing: true", drawer)
         self.assertIn("readonly property bool dashboardInteractive", overlay)
-        self.assertGreaterEqual(overlay.count("enabled: root.dashboardInteractive"), 2)
+        self.assertGreaterEqual(
+            surface.count("enabled: surface.overlay.dashboardInteractive"), 2
+        )
 
     def test_outside_click_dismisses_overlay_without_inside_click_through(self) -> None:
         overlay = source("ui/XRayOverlay.qml")
@@ -171,6 +174,7 @@ class UiContractTests(unittest.TestCase):
 
     def test_clickable_dismissal_surfaces_advertise_clickability(self) -> None:
         overlay = source("ui/XRayOverlay.qml")
+        surface = source("ui/XRaySurface.qml")
         confirmation = source("ui/views/ConfirmationOverlay.qml")
         self.assertRegex(
             overlay,
@@ -179,7 +183,7 @@ class UiContractTests(unittest.TestCase):
             r"onClicked: root\.dismissTopLayer\(\)",
         )
         self.assertRegex(
-            overlay,
+            surface,
             r"cursorShape: Qt\.PointingHandCursor\s+"
             r"onClicked: controller\.dismissDrawerAfterPointer\(\)",
         )
@@ -197,9 +201,9 @@ class UiContractTests(unittest.TestCase):
         self.assertIn('tooltipText: "Press Enter to confirm"', confirmation)
 
     def test_every_evidence_drawer_uses_the_full_workspace_height(self) -> None:
-        overlay = source("ui/XRayOverlay.qml")
-        detail = overlay[
-            overlay.index("DetailDrawer {") : overlay.index("SettingsDrawer {")
+        surface = source("ui/XRaySurface.qml")
+        detail = surface[
+            surface.index("DetailDrawer {") : surface.index("SettingsDrawer {")
         ]
         self.assertIn("anchors.top: parent.top", detail)
         self.assertIn("anchors.bottom: parent.bottom", detail)
@@ -245,31 +249,55 @@ class UiContractTests(unittest.TestCase):
         self.assertIn("screen: root.inspectionScreen || root.focusedScreen()", overlay)
         self.assertIn("onClosed: root.inspectionScreen = null", overlay)
 
-    def test_keyboard_shortcuts_are_owned_by_the_panel_window(self) -> None:
-        overlay = source("ui/XRayOverlay.qml")
-        panel = overlay[overlay.index("PanelWindow {") :]
-        focus_scope = panel[panel.index("FocusScope {") :]
-        shortcuts = qml_blocks(overlay, "Shortcut")
+    def test_keyboard_shortcuts_are_owned_by_the_console_surface(self) -> None:
+        surface = source("ui/XRaySurface.qml")
+        focus_scope = surface[surface.index("FocusScope {") :]
+        shortcuts = qml_blocks(surface, "Shortcut")
         self.assertEqual(len(shortcuts), 5)
-        self.assertNotIn("Shortcut {", overlay[: overlay.index("PanelWindow {")])
+        self.assertNotIn("Shortcut {", surface[: surface.index("FocusScope {")])
         for sequence in ('"Escape"', '"Ctrl+K"', '"Ctrl+R"'):
             self.assertIn(f"sequence: {sequence}", focus_scope)
-        self.assertIn("sequence: root.actionShortcuts.pause", focus_scope)
-        self.assertIn("sequence: root.actionShortcuts.terminate", focus_scope)
+        self.assertIn("sequence: surface.overlay.actionShortcuts.pause", focus_scope)
+        self.assertIn(
+            "sequence: surface.overlay.actionShortcuts.terminate", focus_scope
+        )
         for shortcut in shortcuts:
             self.assertIn("context: Qt.WindowShortcut", shortcut)
-            self.assertIn("enabled: panel.visible", shortcut)
+            self.assertIn("enabled: surface.windowVisible", shortcut)
 
-        self.assertIn('root.availableAction(["pause", "resume"])', focus_scope)
-        self.assertIn('root.availableAction(["terminate"])', focus_scope)
+        self.assertIn('surface.overlay.availableAction(["pause", "resume"])', focus_scope)
+        self.assertIn('surface.overlay.availableAction(["terminate"])', focus_scope)
+
+    def test_window_mode_reuses_the_console_surface_in_both_hosts(self) -> None:
+        overlay = source("ui/XRayOverlay.qml")
+        surface = source("ui/XRaySurface.qml")
+        header = source("ui/views/AppHeader.qml")
+
+        self.assertIn("property bool windowMode: false", overlay)
+        self.assertIn("function toggleWindowMode()", overlay)
+        self.assertIn("PanelWindow {", overlay)
+        self.assertIn("FloatingWindow {", overlay)
+        self.assertEqual(overlay.count("XRaySurface {"), 2)
+        self.assertIn(
+            "visible: controller.opened && !root.windowMode", overlay
+        )
+        self.assertIn("visible: controller.opened && root.windowMode", overlay)
+        self.assertIn('objectName: "xrayWindow"', overlay)
+
+        self.assertIn('objectName: "xrayWindowModeButton"', header)
+        self.assertIn("signal windowModeRequested()", header)
+        self.assertIn(
+            "onWindowModeRequested: surface.overlay.toggleWindowMode()", surface
+        )
 
     def test_process_action_tooltips_advertise_shortcuts(self) -> None:
         overlay = source("ui/XRayOverlay.qml")
+        surface = source("ui/XRaySurface.qml")
         footer = source("ui/views/FooterBar.qml")
         self.assertIn('"pause": "Ctrl+P"', overlay)
         self.assertIn('"resume": "Ctrl+P"', overlay)
         self.assertIn('"terminate": "Ctrl+Shift+X"', overlay)
-        self.assertIn("actionShortcuts: root.actionShortcuts", overlay)
+        self.assertIn("actionShortcuts: surface.overlay.actionShortcuts", surface)
         self.assertIn("tooltipText: modelData.label", footer)
         self.assertIn('" · " + shortcutText', footer)
 
@@ -286,11 +314,11 @@ class UiContractTests(unittest.TestCase):
 
     def test_identity_rail_keeps_live_history_beside_numeric_metrics(self) -> None:
         identity = source("ui/views/IdentityBar.qml")
-        overlay = source("ui/XRayOverlay.qml")
+        surface = source("ui/XRaySurface.qml")
         self.assertIn("TelemetryTrace", identity)
-        self.assertIn("performanceSamples: controller.performanceSamples", overlay)
+        self.assertIn("performanceSamples: controller.performanceSamples", surface)
         self.assertIn(
-            "performanceWindowSeconds: controller.performanceWindowSeconds", overlay
+            "performanceWindowSeconds: controller.performanceWindowSeconds", surface
         )
 
     def test_settings_ui_is_generated_from_the_backend_contract(self) -> None:
