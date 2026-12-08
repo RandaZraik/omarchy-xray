@@ -63,6 +63,9 @@ Click the X-Ray icon in the Omarchy bar and choose what to inspect:
 
 ## Controls
 
+Click the window button next to **Close** to put X-Ray beside another app.
+Click it again to return to the fullscreen overlay.
+
 - `Ctrl+K` — choose another target
 - `Ctrl+R` — refresh now
 - `Ctrl+P` — pause or resume the inspected process

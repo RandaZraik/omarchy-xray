@@ -118,23 +118,37 @@ Rectangle {
         return kind === "application" ? "application" : "process"
     }
 
-    height: theme.telemetryHeight
+    property bool allowWrap: false
+    readonly property bool wrapped: allowWrap && width < theme.telemetryTargetMinimumWidth
+        + metricRows.length * theme.telemetryMetricMinimumWidth + theme.telemetryTraceMinimumWidth
+        + theme.pad + theme.smallGap + 2 * theme.dividerWidth
+
+    implicitHeight: theme.telemetryHeight * (wrapped ? 2 : 1)
+    height: implicitHeight
     radius: theme.consoleRadius
     color: theme.consoleSurface
     border.color: theme.consoleBorder
     border.width: theme.borderWidth
 
-    RowLayout {
+    GridLayout {
         anchors.fill: parent
         anchors.leftMargin: root.theme.pad
         anchors.rightMargin: root.theme.smallGap
         anchors.topMargin: 3
-        spacing: 0
+        columns: root.wrapped ? root.metricRows.length : root.metricRows.length + 4
+        uniformCellWidths: root.wrapped
+        uniformCellHeights: root.wrapped
+        rowSpacing: 0
+        columnSpacing: 0
 
         Item {
+            Layout.row: 0
+            Layout.column: 0
+            Layout.columnSpan: root.wrapped ? 3 : 1
+            Layout.fillWidth: root.wrapped
             Layout.fillHeight: true
             Layout.preferredWidth: root.theme.telemetryTargetWidth
-            Layout.minimumWidth: root.theme.telemetryTargetMinimumWidth
+            Layout.minimumWidth: root.wrapped ? 0 : root.theme.telemetryTargetMinimumWidth
             clip: true
 
             RowLayout {
@@ -179,6 +193,7 @@ Rectangle {
                 }
 
                 ColumnLayout {
+                    Layout.minimumWidth: 0
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     spacing: 1
@@ -202,7 +217,7 @@ Rectangle {
                         ActionButton {
                             objectName: "xrayPerformanceButton"
                             theme: root.theme
-                            text: "Check performance"
+                            text: root.wrapped ? "Performance" : "Check performance"
                             fontSize: root.theme.bodyFontSize
                             horizontalPadding: root.theme.pad
                             verticalPadding: root.theme.smallGap
@@ -257,6 +272,8 @@ Rectangle {
                             font.pixelSize: root.theme.microFontSize
                         }
                         PlainText {
+                            Layout.minimumWidth: 0
+                            elide: Text.ElideRight
                             text: "USER " + String(
                                 root.selectedRow.user || root.selectedRow.uid || "—"
                             )
@@ -299,6 +316,9 @@ Rectangle {
         }
 
         Rectangle {
+            visible: !root.wrapped
+            Layout.row: 0
+            Layout.column: 1
             Layout.fillHeight: true
             Layout.topMargin: root.theme.smallGap
             Layout.bottomMargin: root.theme.smallGap
@@ -311,10 +331,12 @@ Rectangle {
             delegate: Item {
                 required property int index
                 required property var modelData
+                Layout.row: root.wrapped ? 1 : 0
+                Layout.column: root.wrapped ? index : index + 2
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.theme.telemetryMetricWidth
-                Layout.minimumWidth: root.theme.telemetryMetricMinimumWidth
+                Layout.minimumWidth: root.wrapped ? 0 : root.theme.telemetryMetricMinimumWidth
 
                 Rectangle {
                     visible: parent.index > 0
@@ -328,6 +350,7 @@ Rectangle {
                 }
 
                 SummaryMetric {
+                    objectName: "xrayTelemetryMetric" + index
                     anchors.fill: parent
                     theme: root.theme
                     label: parent.modelData.label
@@ -339,6 +362,9 @@ Rectangle {
         }
 
         Rectangle {
+            visible: !root.wrapped
+            Layout.row: 0
+            Layout.column: root.metricRows.length + 2
             Layout.fillHeight: true
             Layout.topMargin: root.theme.smallGap
             Layout.bottomMargin: root.theme.smallGap
@@ -347,9 +373,13 @@ Rectangle {
         }
 
         TelemetryTrace {
+            Layout.row: 0
+            Layout.column: root.wrapped ? 3 : root.metricRows.length + 3
+            Layout.columnSpan: root.wrapped ? root.metricRows.length - 3 : 1
+            Layout.fillWidth: root.wrapped
             Layout.fillHeight: true
             Layout.preferredWidth: root.theme.telemetryTraceWidth
-            Layout.minimumWidth: root.theme.telemetryTraceMinimumWidth
+            Layout.minimumWidth: root.wrapped ? 0 : root.theme.telemetryTraceMinimumWidth
             Layout.topMargin: root.theme.smallGap
             Layout.bottomMargin: root.theme.smallGap
             theme: root.theme

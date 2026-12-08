@@ -10,6 +10,7 @@ Rectangle {
     property var capabilities: ({})
     property var snapshot: ({})
     property bool browserOpen: true
+    property bool windowMode: false
     property bool offline: false
     property bool interactionEnabled: true
     readonly property var target: snapshot.target || ({})
@@ -19,6 +20,7 @@ Rectangle {
     signal pauseRequested()
     signal capsuleRequested()
     signal settingsRequested()
+    signal windowModeRequested()
     signal closeRequested()
 
     Layout.fillWidth: true
@@ -117,6 +119,16 @@ Rectangle {
                 tooltipText: "X-Ray settings"
                 enabled: root.interactionEnabled
                 onClicked: root.settingsRequested()
+            }
+            IconButton {
+                objectName: "xrayWindowModeButton"
+                theme: root.theme
+                iconName: root.windowMode ? "screen" : "window"
+                selected: root.windowMode
+                tooltipText: root.windowMode
+                    ? "Return to the overlay" : "Open as a regular window"
+                enabled: root.interactionEnabled
+                onClicked: root.windowModeRequested()
             }
             IconButton {
                 theme: root.theme

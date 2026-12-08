@@ -12,6 +12,7 @@ Rectangle {
     property var actionShortcuts: ({})
     property bool offline: false
     property bool actionsEnabled: true
+    property bool allowCompactActions: false
     readonly property bool expandedStatus: width >= theme.footerExpandedWidth
     signal actionRequested(var action)
     signal resetRequested()
@@ -92,7 +93,8 @@ Rectangle {
                     root.actionShortcuts[modelData.id] || ""
                 )
                 theme: root.theme
-                text: modelData.label
+                text: root.allowCompactActions && !root.expandedStatus ? "" : modelData.label
+                Accessible.name: modelData.label
                 iconText: Format.icon(modelData.icon)
                 tooltipText: modelData.label
                     + (shortcutText ? " · " + shortcutText : "")

@@ -10,6 +10,7 @@ Item {
     property alias busy: sampling.busy
     property alias refreshInFlight: sampling.refreshInFlight
     property alias capturingPreview: sampling.capturingPreview
+    property bool resolvingFocusedWindow: false
     property bool pickingWindow: false
     property alias snapshot: sampling.snapshot
     property var catalog: ({})
@@ -46,6 +47,7 @@ Item {
     signal capsuleStatusChanged(string message)
 
     function beginInspection() {
+        resolvingFocusedWindow = false;
         networkBusy = false;
         inspectionGeneration += 1;
         sampling.beginInspection();
@@ -62,24 +64,24 @@ Item {
 
     function open(payloadJson) {
         var generation = beginInspection();
+        var payload = {};
+        try { payload = JSON.parse(payloadJson || "{}") || {}; } catch (ignored) {}
+        var query = String(payload.query || "").trim();
         root.querySynchronized("");
-        opened = true;
+        resolvingFocusedWindow = !query;
         busy = true;
         capturingPreview = currentSettings.capturePreview !== false;
+        opened = true;
         drawer = "";
         detailSnapshot = ({});
         notice = "";
         bridge.send("bootstrap", {}, function(data, error) {
             if (!isCurrentInspection(generation)) return;
-            if (error) {
+            if (error || !data) {
+                resolvingFocusedWindow = false;
                 busy = false;
                 capturingPreview = false;
-                showNotice(error);
-                return;
-            }
-            busy = false;
-            if (!data) {
-                capturingPreview = false;
+                if (error) showNotice(error);
                 return;
             }
             capabilities = data.capabilities || {};
@@ -89,10 +91,8 @@ Item {
             if (currentSettings.capturePreview === false) {
                 capturingPreview = false;
             }
-            var payload = {};
-            try { payload = JSON.parse(payloadJson || "{}"); } catch (ignored) {}
-            if (payload.query) {
-                inspect(payload.query, true);
+            if (query) {
+                inspectQuery(query, generation, true);
                 return;
             }
             bridge.send("inspectFocused", {}, function(snapshotData, error) {
@@ -101,22 +101,21 @@ Item {
                     busy = false;
                     capturingPreview = false;
                     showNotice(error);
-                    return;
-                }
-                if (snapshotData && snapshotData.target)
+                } else if (snapshotData && snapshotData.target)
                     finishSnapshot(snapshotData, true, generation, true);
                 else {
                     busy = false;
                     capturingPreview = false;
                     requestCatalog(true);
                 }
+                resolvingFocusedWindow = false;
             });
         });
     }
 
     function close() {
-        beginInspection();
         opened = false;
+        beginInspection();
         drawer = "";
         detailSnapshot = ({});
         snapshot = ({});
@@ -153,13 +152,17 @@ Item {
     function inspect(query, captureInitialPreview) {
         var value = String(query || "").trim();
         if (!value) return;
-        var generation = beginInspection();
+        inspectQuery(value, beginInspection(), captureInitialPreview === true);
+    }
+
+    function inspectQuery(value, generation, captureInitialPreview) {
         busy = true;
+        capturingPreview = captureInitialPreview && currentSettings.capturePreview !== false;
         root.querySynchronized(value);
         bridge.send("inspect", {"query": value}, function(data, error) {
             if (isCurrentInspection(generation) && error)
                 showNotice(error);
-            finishSnapshot(data, true, generation, captureInitialPreview === true);
+            finishSnapshot(data, true, generation, captureInitialPreview);
         });
     }
 
@@ -258,21 +261,17 @@ Item {
         pickingWindow = true;
         bridge.send("pickWindow", {}, function(data, error) {
             if (generation !== inspectionGeneration) return;
-            pickingWindow = false;
-            if (error) {
-                showNotice(error);
+            if (error || !data || data.cancelled) {
+                if (error) showNotice(error);
+                capturingPreview = false;
+                pickingWindow = false;
                 resumeRefreshIfEligible();
                 return;
             }
-            if (data && !data.cancelled) {
-                var query = String((data.target || {}).query || "");
-                if (query) root.querySynchronized(query);
-                finishSnapshot(data, true, generation, true);
-            }
-            else {
-                capturingPreview = false;
-                resumeRefreshIfEligible();
-            }
+            var query = String((data.target || {}).query || "");
+            if (query) root.querySynchronized(query);
+            finishSnapshot(data, true, generation, true);
+            pickingWindow = false;
         });
     }
 
@@ -344,6 +343,7 @@ Item {
     BackendBridge {
         id: bridge
         onFailed: function(message) {
+            root.resolvingFocusedWindow = false;
             root.busy = false;
             root.refreshInFlight = false;
             actions.actionInFlight = false;
