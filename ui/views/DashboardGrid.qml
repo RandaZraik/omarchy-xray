@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC
 import "../cards"
 import "../controls"
 import "../DetailDomains.js" as DetailDomains
@@ -10,121 +11,144 @@ Item {
     required property var theme
     property var snapshot: ({})
     property bool busy: false
+    property bool windowMode: false
+    readonly property bool compact: windowMode && width < theme.dashboardCompactWidth
 
     signal processSelected(int pid)
     signal detailsRequested(string domain)
 
-    ColumnLayout {
+    Flickable {
+        id: viewport
+        objectName: "xrayDashboardViewport"
         anchors.fill: parent
-        spacing: root.theme.consoleGap
+        clip: true
+        contentWidth: width
+        contentHeight: root.windowMode ? Math.max(height, cards.Layout.minimumHeight) : height
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.theme.consoleTopRowHeight
-            Layout.minimumHeight: root.theme.consoleTopRowHeight
-            Layout.maximumHeight: root.theme.consoleTopRowHeight
+        ColumnLayout {
+            id: cards
+            width: viewport.width
+            height: viewport.contentHeight
             spacing: root.theme.consoleGap
 
-            IdentityCard {
+            GridLayout {
+                columns: root.compact ? 2 : 4
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 3
-                Layout.minimumWidth: 0
-                Layout.minimumHeight: 0
-                theme: root.theme
-                snapshot: root.snapshot
-            }
+                Layout.preferredHeight: root.theme.consoleTopRowHeight * (root.compact ? 2 : 1)
+                Layout.minimumHeight: Layout.preferredHeight
+                Layout.maximumHeight: Layout.preferredHeight
+                rowSpacing: root.theme.consoleGap
+                columnSpacing: root.theme.consoleGap
 
-            CauseCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 4
-                Layout.minimumHeight: 0
-                theme: root.theme
-                snapshot: root.snapshot
-                onDetailsRequested: root.detailsRequested(DetailDomains.Cause)
-            }
-            DevicesCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 4
-                Layout.minimumHeight: 0
-                theme: root.theme
-                snapshot: root.snapshot
-                onDetailsRequested: root.detailsRequested(DetailDomains.Devices)
-            }
-            RuntimeCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 3
-                Layout.minimumHeight: 0
-                theme: root.theme
-                snapshot: root.snapshot
-                onDetailsRequested: root.detailsRequested(DetailDomains.Runtime)
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: root.theme.consoleGap
-
-            ProcessConsole {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 11
-                Layout.minimumWidth: 0
-                Layout.minimumHeight: 0
-                theme: root.theme
-                snapshot: root.snapshot
-                onProcessSelected: function(pid) { root.processSelected(pid) }
-                onDetailsRequested: root.detailsRequested(DetailDomains.Processes)
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredWidth: 9
-                Layout.minimumWidth: 0
-                Layout.minimumHeight: 0
-                spacing: root.theme.consoleGap
-
-                ConnectionsCard {
+                IdentityCard {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: 11
+                    Layout.preferredWidth: 3
+                    Layout.minimumWidth: 0
                     Layout.minimumHeight: 0
                     theme: root.theme
                     snapshot: root.snapshot
-                    onDetailsRequested: root.detailsRequested(DetailDomains.Connections)
                 }
 
-                RowLayout {
+                CauseCard {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredHeight: 9
+                    Layout.preferredWidth: 4
+                    Layout.minimumHeight: 0
+                    theme: root.theme
+                    snapshot: root.snapshot
+                    onDetailsRequested: root.detailsRequested(DetailDomains.Cause)
+                }
+                DevicesCard {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 4
+                    Layout.minimumHeight: 0
+                    theme: root.theme
+                    snapshot: root.snapshot
+                    onDetailsRequested: root.detailsRequested(DetailDomains.Devices)
+                }
+                RuntimeCard {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 3
+                    Layout.minimumHeight: 0
+                    theme: root.theme
+                    snapshot: root.snapshot
+                    onDetailsRequested: root.detailsRequested(DetailDomains.Runtime)
+                }
+            }
+
+            GridLayout {
+                columns: root.compact ? 1 : 2
+                Layout.minimumHeight: root.windowMode ? root.theme.consoleTopRowHeight * (root.compact ? 3 : 2) : 0
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                rowSpacing: root.theme.consoleGap
+                columnSpacing: root.theme.consoleGap
+
+                ProcessConsole {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 11
+                    Layout.preferredHeight: root.compact ? root.theme.consoleTopRowHeight : -1
+                    Layout.minimumWidth: 0
+                    Layout.minimumHeight: 0
+                    theme: root.theme
+                    snapshot: root.snapshot
+                    onProcessSelected: function(pid) { root.processSelected(pid) }
+                    onDetailsRequested: root.detailsRequested(DetailDomains.Processes)
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 9
+                    Layout.preferredHeight: root.compact ? 2 * root.theme.consoleTopRowHeight : -1
+                    Layout.minimumWidth: 0
                     Layout.minimumHeight: 0
                     spacing: root.theme.consoleGap
 
-                    FilesCard {
+                    ConnectionsCard {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.preferredWidth: 11
-                        Layout.minimumWidth: 0
+                        Layout.preferredHeight: 11
                         Layout.minimumHeight: 0
                         theme: root.theme
                         snapshot: root.snapshot
-                        onDetailsRequested: root.detailsRequested(DetailDomains.Files)
+                        onDetailsRequested: root.detailsRequested(DetailDomains.Connections)
                     }
-                    ExplanationsCard {
+
+                    RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.preferredWidth: 8
-                        Layout.minimumWidth: 0
+                        Layout.preferredHeight: 9
                         Layout.minimumHeight: 0
-                        theme: root.theme
-                        snapshot: root.snapshot
-                        onDetailsRequested: root.detailsRequested(DetailDomains.Explanations)
+                        spacing: root.theme.consoleGap
+
+                        FilesCard {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.preferredWidth: 11
+                            Layout.minimumWidth: 0
+                            Layout.minimumHeight: 0
+                            theme: root.theme
+                            snapshot: root.snapshot
+                            onDetailsRequested: root.detailsRequested(DetailDomains.Files)
+                        }
+                        ExplanationsCard {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.preferredWidth: 8
+                            Layout.minimumWidth: 0
+                            Layout.minimumHeight: 0
+                            theme: root.theme
+                            snapshot: root.snapshot
+                            onDetailsRequested: root.detailsRequested(DetailDomains.Explanations)
+                        }
                     }
                 }
             }

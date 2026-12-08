@@ -152,6 +152,7 @@ QtObject {
     readonly property int consoleGap: 4
     // Three evidence rows plus the card header must remain scannable at
     // native monitor scale.
+    readonly property int dashboardCompactWidth: 660
     readonly property int consoleTopRowHeight: 164
     readonly property int consoleCommandHeight: 31
     readonly property int consoleTableHeaderHeight: 27

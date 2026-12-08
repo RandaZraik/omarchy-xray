@@ -1,7 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import qs.Ui
-import "controllers"
 import "drawers"
 import "views"
 import "DetailDomains.js" as DetailDomains
@@ -17,20 +15,15 @@ FocusScope {
     required property var controller
     required property var overlay
     property bool windowVisible: false
-    property int browserFocusRequest: 0
 
     focus: true
 
     function focusBrowserSearch() {
         if (!windowVisible || !overlay.browserOpen) return;
-        Qt.callLater(function() { targetBrowser.focusSearch(true); });
+        targetBrowser.focusSearch(true);
     }
 
-    onBrowserFocusRequestChanged: focusBrowserSearch()
-
     function showCapsuleStatus(message) { capsuleDrawer.status = message; }
-    Component.onCompleted: controller.capsuleStatusChanged.connect(showCapsuleStatus)
-    Component.onDestruction: controller.capsuleStatusChanged.disconnect(showCapsuleStatus)
 
     Shortcut {
         sequence: "Escape"
@@ -50,7 +43,7 @@ FocusScope {
         sequence: "Ctrl+R"
         context: Qt.WindowShortcut
         enabled: surface.windowVisible && !controller.offline
-            && controller.drawer === "" && !controller.pendingAction
+            && surface.overlay.dashboardInteractive
             && !controller.refreshInFlight
         onActivated: controller.refresh()
     }
@@ -83,7 +76,6 @@ FocusScope {
         spacing: surface.theme.consoleGap
 
         AppHeader {
-            id: appHeader
             objectName: "xrayAppHeader"
             theme: surface.theme
             capabilities: controller.capabilities
@@ -105,7 +97,6 @@ FocusScope {
         }
 
         Item {
-            id: workspace
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -142,6 +133,7 @@ FocusScope {
                 spacing: surface.theme.consoleGap
 
                 IdentityBar {
+                    allowWrap: surface.overlay.windowMode
                     Layout.fillWidth: true
                     enabled: !controller.interactionBlocked
                     theme: surface.theme
@@ -156,6 +148,7 @@ FocusScope {
 
                 DashboardGrid {
                     objectName: "xrayDashboard"
+                    windowMode: surface.overlay.windowMode
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     theme: surface.theme
@@ -167,6 +160,7 @@ FocusScope {
 
                 FooterBar {
                     objectName: "xrayFooter"
+                    allowCompactActions: surface.overlay.windowMode
                     Layout.fillWidth: true
                     theme: surface.theme
                     snapshot: controller.snapshot

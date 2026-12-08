@@ -10,36 +10,28 @@ Item {
     id: root
     objectName: "xrayOverlay"
 
-    property alias opened: controller.opened
+    property alias opened: inspection.opened
     property var appLibrary: null
     property var inspectionScreen: null
     property string currentQuery: ""
     property bool browserOpen: true
-    // Window mode hosts the same console in a regular Omarchy window, so the
-    // compositor can tile, scroll, or move it like any other window. The
-    // header button switches between the two hosts.
     property bool windowMode: false
-    // Bumped whenever something asks the target browser to take the keyboard,
-    // so whichever surface is in the visible window focuses its search field.
-    property int browserFocusRequest: 0
-    // Unshadowed handles for the console surfaces, whose own `theme` and
-    // `controller` properties would otherwise bind to themselves.
-    readonly property var surfaceTheme: theme
-    readonly property var surfaceController: controller
+    readonly property bool consoleVisible: inspection.opened && !inspection.capturingPreview
+        && !inspection.pickingWindow && !inspection.yieldingFocus
     readonly property var actionShortcuts: ({
         "pause": "Ctrl+P",
         "resume": "Ctrl+P",
         "terminate": "Ctrl+Shift+X"
     })
-    readonly property bool dashboardInteractive: controller.drawer === ""
-        && !controller.pendingAction
+    readonly property bool dashboardInteractive: inspection.drawer === ""
+        && !inspection.pendingAction
 
     function open(payloadJson) {
         inspectionScreen = focusedScreen();
         browserOpen = true;
-        controller.open(payloadJson);
+        inspection.open(payloadJson);
     }
-    function close() { controller.close(); }
+    function close() { inspection.close(); }
 
     function toggleWindowMode() {
         windowMode = !windowMode;
@@ -47,7 +39,7 @@ Item {
 
     function browse() {
         browserOpen = true;
-        browserFocusRequest += 1;
+        Qt.callLater(consoleSurface.focusBrowserSearch);
     }
 
     function toggleBrowser() {
@@ -59,25 +51,25 @@ Item {
     }
 
     function showDetails(domain) {
-        if (domain) controller.showDetails(domain);
+        if (domain) inspection.showDetails(domain);
     }
 
     function availableAction(actionIds) {
-        if (controller.offline || controller.interactionBlocked) return null;
-        return (controller.snapshot.actions || []).find(function(action) {
+        if (inspection.offline || inspection.interactionBlocked) return null;
+        return (inspection.snapshot.actions || []).find(function(action) {
             return action.available === true && actionIds.indexOf(action.id) >= 0;
         }) || null;
     }
 
     function requestAvailableAction(actionIds) {
         var action = availableAction(actionIds);
-        if (action) controller.requestAction(action);
+        if (action) inspection.requestAction(action);
     }
 
     function dismissTopLayer() {
-        if (controller.pendingAction) controller.cancelActionAfterPointer();
-        else if (controller.drawer) controller.closeDrawer();
-        else controller.close();
+        if (inspection.pendingAction) inspection.cancelActionAfterPointer();
+        else if (inspection.drawer) inspection.closeDrawer();
+        else inspection.close();
     }
 
     function focusedScreen() {
@@ -91,32 +83,32 @@ Item {
     }
 
     XRayController {
-        id: controller
+        id: inspection
         objectName: "xrayController"
         onClosed: root.inspectionScreen = null
         onQuerySynchronized: function(query) {
             root.currentQuery = query;
         }
+        onCapsuleStatusChanged: function(message) { consoleSurface.showCapsuleStatus(message); }
         onClipboardRequested: function(text) { Quickshell.clipboardText = text; }
     }
 
-    XRayTheme { id: theme }
+    XRayTheme { id: consoleTheme }
     XRayContract { id: contract }
 
     PanelWindow {
         id: panel
         objectName: "xrayPanel"
-        visible: controller.opened && !root.windowMode && !controller.capturingPreview
-            && !controller.pickingWindow && !controller.yieldingFocus
+        visible: root.consoleVisible && !root.windowMode
         screen: root.inspectionScreen || root.focusedScreen()
         anchors { top: true; bottom: true; left: true; right: true }
-        color: theme.transparent
+        color: consoleTheme.transparent
         WlrLayershell.namespace: contract.layerNamespace
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
         exclusionMode: ExclusionMode.Ignore
 
-        Rectangle { anchors.fill: parent; color: theme.scrim }
+        Rectangle { anchors.fill: parent; color: consoleTheme.scrim }
         MouseArea {
             objectName: "xrayBackdropDismissArea"
             anchors.fill: parent
@@ -125,26 +117,26 @@ Item {
         }
 
         Rectangle {
-            width: desk.width + theme.gap * 2
-            height: desk.height + theme.gap * 2
+            width: desk.width + consoleTheme.gap * 2
+            height: desk.height + consoleTheme.gap * 2
             anchors.centerIn: parent
-            radius: theme.panelRadius + theme.gap
-            color: theme.transparent
-            border.color: theme.accentGlow
-            border.width: theme.borderWidth
+            radius: consoleTheme.panelRadius + consoleTheme.gap
+            color: consoleTheme.transparent
+            border.color: consoleTheme.accentGlow
+            border.width: consoleTheme.borderWidth
             opacity: 0.48
         }
 
         BorderSurface {
             id: desk
             objectName: "xrayDesk"
-            width: Math.min(theme.panelMaxWidth, panel.width - theme.outerGap * 2)
-            height: Math.min(theme.panelMaxHeight, panel.height - theme.outerGap * 2)
+            width: Math.min(consoleTheme.panelMaxWidth, panel.width - consoleTheme.outerGap * 2)
+            height: Math.min(consoleTheme.panelMaxHeight, panel.height - consoleTheme.outerGap * 2)
             anchors.centerIn: parent
-            radius: theme.panelRadius
-            borderSpec: Commons.Border.flat(theme.accentBorder, theme.borderWidth)
-            padding: theme.panelPadding
-            color: theme.panel
+            radius: consoleTheme.panelRadius
+            borderSpec: Commons.Border.flat(consoleTheme.accentBorder, consoleTheme.borderWidth)
+            padding: consoleTheme.panelPadding
+            color: consoleTheme.panel
 
             MouseArea {
                 objectName: "xrayDeskInputBarrier"
@@ -152,23 +144,13 @@ Item {
                 onClicked: function(mouse) { mouse.accepted = true; }
             }
 
-            // Only the active host instantiates the console, so object names
-            // stay unique and the hidden host does no work.
-            Loader {
+            Item {
+                id: overlayContent
                 anchors.fill: parent
                 anchors.topMargin: desk.contentTopInset
                 anchors.rightMargin: desk.contentRightInset
                 anchors.bottomMargin: desk.contentBottomInset
                 anchors.leftMargin: desk.contentLeftInset
-                active: !root.windowMode
-                focus: true
-                sourceComponent: XRaySurface {
-                    theme: root.surfaceTheme
-                    controller: root.surfaceController
-                    overlay: root
-                    windowVisible: panel.visible
-                    browserFocusRequest: root.browserFocusRequest
-                }
             }
         }
     }
@@ -176,36 +158,28 @@ Item {
     FloatingWindow {
         id: appWindow
         objectName: "xrayWindow"
-        visible: controller.opened && root.windowMode
+        visible: root.consoleVisible && root.windowMode && !inspection.resolvingFocusedWindow
         title: "X-Ray"
-        color: theme.panel
-        implicitWidth: Math.min(theme.panelMaxWidth, 1400)
-        implicitHeight: Math.min(theme.panelMaxHeight, 860)
+        color: consoleTheme.panel
+        implicitWidth: Math.min(consoleTheme.panelMaxWidth, 1400)
+        implicitHeight: Math.min(consoleTheme.panelMaxHeight, 860)
         minimumSize: Qt.size(720, 480)
-        onVisibleChanged: {
-            if (visible) {
-                Qt.callLater(function() { windowLoader.forceActiveFocus(); });
-                return;
-            }
-            // Closed by the compositor (e.g. Super+W): end the inspection and
-            // restore the binding so the next open shows the window again.
-            if (root.windowMode && controller.opened) controller.close();
-            visible = Qt.binding(function() { return controller.opened && root.windowMode; });
-        }
+        onClosed: root.close()
 
-        Loader {
-            id: windowLoader
+        Item {
+            id: windowContent
             anchors.fill: parent
-            anchors.margins: theme.panelPadding
-            active: root.windowMode
-            focus: true
-            sourceComponent: XRaySurface {
-                theme: root.surfaceTheme
-                controller: root.surfaceController
-                overlay: root
-                windowVisible: appWindow.visible
-                browserFocusRequest: root.browserFocusRequest
-            }
+            anchors.margins: consoleTheme.panelPadding
         }
+    }
+
+    XRaySurface {
+        id: consoleSurface
+        parent: root.windowMode ? windowContent : overlayContent
+        anchors.fill: parent
+        theme: consoleTheme
+        controller: inspection
+        overlay: root
+        windowVisible: root.windowMode ? appWindow.visible : panel.visible
     }
 }

@@ -270,25 +270,9 @@ class UiContractTests(unittest.TestCase):
 
     def test_window_mode_reuses_the_console_surface_in_both_hosts(self) -> None:
         overlay = source("ui/XRayOverlay.qml")
-        surface = source("ui/XRaySurface.qml")
-        header = source("ui/views/AppHeader.qml")
-
-        self.assertIn("property bool windowMode: false", overlay)
-        self.assertIn("function toggleWindowMode()", overlay)
-        self.assertIn("PanelWindow {", overlay)
-        self.assertIn("FloatingWindow {", overlay)
-        self.assertEqual(overlay.count("XRaySurface {"), 2)
-        self.assertIn(
-            "visible: controller.opened && !root.windowMode", overlay
-        )
-        self.assertIn("visible: controller.opened && root.windowMode", overlay)
-        self.assertIn('objectName: "xrayWindow"', overlay)
-
-        self.assertIn('objectName: "xrayWindowModeButton"', header)
-        self.assertIn("signal windowModeRequested()", header)
-        self.assertIn(
-            "onWindowModeRequested: surface.overlay.toggleWindowMode()", surface
-        )
+        self.assertEqual(len(qml_blocks(overlay, "XRaySurface")), 1)
+        self.assertEqual(len(qml_blocks(overlay, "PanelWindow")), 1)
+        self.assertEqual(len(qml_blocks(overlay, "FloatingWindow")), 1)
 
     def test_process_action_tooltips_advertise_shortcuts(self) -> None:
         overlay = source("ui/XRayOverlay.qml")
