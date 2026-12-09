@@ -51,7 +51,8 @@ class UiRuntimeTests(unittest.TestCase):
         ):
             root = Path(directory)
             shell = HARNESS.stage_plugin(
-                root, ORACLE_ROOT / "window_mode_oracle.qml", include_backend=True
+                root, ORACLE_ROOT / "window_mode_oracle.qml",
+                include_backend=True, entrypoints=("XRay.qml",),
             )
             executable = str(HARNESS.executable)
             with (root / "shell.log").open("w+") as log:
@@ -119,9 +120,11 @@ class UiRuntimeTests(unittest.TestCase):
 
                 try:
                     wait(
-                        lambda: runner.run([*ipc_command, "state"]).returncode == 0,
-                        "Quickshell IPC did not start",
+                        lambda: runner.run([*ipc_command, "preload"]).stdout.strip()
+                        in {"entry", "inspector"},
+                        "the shell did not preload the plugin entry",
                     )
+                    self.assertEqual(call("preload").stdout.strip(), "entry")
                     call("open", "")
                     wait(
                         lambda: state().get("pid") == target["pid"],

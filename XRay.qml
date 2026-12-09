@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import "ui"
 
 Item {
@@ -8,14 +7,21 @@ Item {
 
     property var shell: null
     property var manifest: null
-    property alias opened: overlay.opened
+    readonly property bool opened: overlay !== null && overlay.opened
+    property XRayOverlay overlay: null
+
+    function inspector() {
+        if (!overlay)
+            overlay = overlayComponent.createObject(root);
+        return overlay;
+    }
 
     function open(payloadJson) {
-        overlay.open(payloadJson || "{}");
+        inspector().open(payloadJson || "{}");
     }
 
     function close() {
-        overlay.close();
+        if (overlay) overlay.close();
     }
 
     function toggle(payloadJson) {
@@ -23,15 +29,18 @@ Item {
     }
 
     function browse() {
-        overlay.browse();
+        inspector().browse();
     }
 
     function details(domain) {
-        overlay.showDetails(String(domain || ""));
+        inspector().showDetails(String(domain || ""));
     }
 
-    XRayOverlay {
-        id: overlay
-        appLibrary: root.shell ? root.shell.appLibrary : null
+    // Omarchy preloads the entry asynchronously. Build the inspector on first use.
+    Component {
+        id: overlayComponent
+        XRayOverlay {
+            appLibrary: root.shell ? root.shell.appLibrary : null
+        }
     }
 }
